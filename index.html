@@ -104,6 +104,10 @@ body[data-sp-cols="3"] { --ms-sp-w: 300px; }
 .ms-pin-move { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; gap: 2px; }
 .ms-pin-move button { width: 20px; height: 20px; border-radius: 6px; border: none; background: rgba(217,130,43,.92); color: #fff; font-size: 10px; cursor: pointer; padding: 0; }
 .ms-pin-move button:disabled { opacity: .3; }
+#ms-sp-resize { display: none; position: absolute; left: -5px; top: 0; bottom: 0; width: 10px; cursor: ew-resize; z-index: 5; touch-action: none; }
+#ms-sp-resize:hover, #ms-sp-resize.drag { background: rgba(143,174,150,.45); }
+@media (min-width: 721px) { #ms-sp-resize { display: block; } }
+body.ms-sp-resizing { user-select: none; cursor: ew-resize; }
 #ms-side-panel { display: none; position: fixed; top: 0; right: 0; bottom: calc(54px + env(safe-area-inset-bottom)); width: var(--ms-sp-w); z-index: 250;
   flex-direction: column; background: #fffdf8; border-left: 1px solid rgba(0,0,0,0.15); box-shadow: -2px 0 10px rgba(0,0,0,0.12); }
 html[data-mode="storage"] body.ms-panel-open #ms-side-panel,
@@ -174,8 +178,6 @@ html[data-mode="storage"] body.ms-panel-open .editor-overlay, html[data-mode="wo
 .sk-wb-browser-snippet { font-size: 11.5px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sk-wb-browser-text mark, .sk-wb-browser-snippet mark { background: #ffe08a; color: inherit; border-radius: 2px; padding: 0 1px; }
 /* 素材帳：複数選択モードの一括操作バー */
-.ms-dup-badge { position: absolute; top: 6px; right: 6px; z-index: 3; font-size: 12px; line-height: 1; background: rgba(0,0,0,.55); border-radius: 10px; padding: 3px 4px; pointer-events: none; }
-.ms-tbtn.active-dup { outline: 2px solid #e05555; }
 #ms-more-sentinel { grid-column: 1 / -1; height: 40px; text-align: center; font-size: 12px; opacity: .6; }
 #ms-bulk-bar { position: fixed; left: 0; right: 0; bottom: calc(54px + env(safe-area-inset-bottom)); z-index: 140; display: none; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; padding: 8px 10px; background: var(--ms-bg, #1B1A1E); border-top: 1px solid var(--ms-border, #444); box-shadow: 0 -4px 14px rgba(0,0,0,.35); }
 #ms-bulk-bar.show { display: flex; }
@@ -1122,7 +1124,6 @@ body { padding-bottom: calc(54px + env(safe-area-inset-bottom)); }
     <button class="ms-tbtn ms-primary" id="ms-open-add-btn">＋ 追加</button>
     <button class="ms-tbtn" id="ms-quick-paste-btn">📋 貼り付け</button>
     <button class="ms-tbtn ms-fav-filter" id="ms-fav-filter-btn" title="お気に入りのみ表示">★</button>
-    <button class="ms-tbtn" id="ms-dup-filter-btn" title="同じ画像（🔴）だけ表示" style="display:none;">🔴 重複</button>
     <button class="ms-tbtn" id="ms-reveal-all-btn">👁 一括表示/非表示</button>
     <button class="ms-tbtn" id="ms-select-mode-btn">☑ 複数選択</button>
   </div>
@@ -6660,7 +6661,6 @@ window.addEventListener('DOMContentLoaded', () => {
     const imageId = uid();
     const mime = blob.type || 'image/jpeg';
     await idbPut(db, 'images', { imageId, iv: ivB64, mime, cipher: cipherBuffer });
-    msHashSet(imageId, await msHashBuf(buf));
     msMarkUnsynced(imageId, true);
     try { await pushRemoteImage(imageId, ivB64, mime, bufToB64(cipherBuffer)); msMarkUnsynced(imageId, false); }
     catch (e) { console.warn('画像のSupabase同期に失敗しました（ローカルには保存済みです。あとで自動で再送します）', e); }
@@ -6697,60 +6697,6 @@ window.addEventListener('DOMContentLoaded', () => {
     finally { msResyncRunning = false; }
   }
   window.addEventListener('online', () => { msResyncImages(true); });
-
-  // ============== 同じ画像の検出（画像データのハッシュ。この端末だけで保持し、足りない分は裏で少しずつ計算） ==============
-  let msHashes = {}; // imageId -> ハッシュ
-  let msHashLoaded = false, msHashSaveT = 0, msHashBackfilling = false;
-  let msDupIds = new Set(), msDupOnly = false;
-  async function msHashBuf(buf) {
-    const d = await crypto.subtle.digest('SHA-256', buf);
-    return Array.from(new Uint8Array(d).slice(0, 12)).map((b) => b.toString(16).padStart(2, '0')).join('');
-  }
-  function msHashSet(imageId, h) {
-    msHashes[imageId] = h;
-    clearTimeout(msHashSaveT);
-    msHashSaveT = setTimeout(() => { try { idbPut(db, 'meta', { key: 'ms-hashes', map: msHashes }).catch(() => {}); } catch (e) { /* noop */ } }, 1500);
-  }
-  function msComputeDups() {
-    const by = new Map();
-    (stock ? stock.items : []).forEach((it) => {
-      if (it.trashed || !it.imageId) return;
-      const h = msHashes[it.imageId]; if (!h) return;
-      if (!by.has(h)) by.set(h, []);
-      by.get(h).push(it.id);
-    });
-    const set = new Set();
-    by.forEach((ids) => { if (ids.length > 1) ids.forEach((i) => set.add(i)); });
-    msDupIds = set;
-    const b = document.getElementById('ms-dup-filter-btn');
-    if (b) { b.style.display = set.size ? '' : 'none'; if (!set.size && msDupOnly) { msDupOnly = false; } b.classList.toggle('active-dup', msDupOnly); b.textContent = '🔴 重複' + (set.size ? '（' + set.size + '）' : ''); }
-  }
-  async function msHashBackfill() {
-    if (msHashBackfilling || !db || !stock) return;
-    msHashBackfilling = true;
-    try {
-      if (!msHashLoaded) {
-        const rec = await idbGet(db, 'meta', 'ms-hashes');
-        msHashes = Object.assign({}, (rec && rec.map) || {}, msHashes);
-        msHashLoaded = true;
-      }
-      msComputeDups();
-      let n = 0;
-      for (const it of stock.items.slice()) {
-        if (!it.imageId || msHashes[it.imageId] || it.trashed) continue;
-        const blob = await loadImageBlob(it);
-        if (!blob) continue;
-        imageBlobCache.delete(it.id); // 大量に保持しない
-        msHashSet(it.imageId, await msHashBuf(await blob.arrayBuffer()));
-        if (++n % 15 === 0) { msComputeDups(); if (msDupOnly || msDupIds.size) renderGridSoon(); }
-        await new Promise((r) => setTimeout(r, 60)); // 画面操作の邪魔をしない
-      }
-      if (n) { msComputeDups(); renderGridSoon(); }
-    } catch (e) { console.warn('重複検出の準備に失敗', e); }
-    finally { msHashBackfilling = false; }
-  }
-  let _rgSoonT = 0;
-  function renderGridSoon() { clearTimeout(_rgSoonT); _rgSoonT = setTimeout(() => { if (!selectionMode) renderGrid(); }, 400); }
 
   async function loadImageBlob(it) {
     if (!it.imageId) return null;
@@ -6863,6 +6809,26 @@ window.addEventListener('DOMContentLoaded', () => {
       '<input type="text" class="ms-sp-search" id="ms-sp-search" placeholder="🔍 検索">' +
       '<div class="ms-sp-tabs" id="ms-sp-tabs"></div><div class="ms-sp-list" id="ms-sp-list"></div>';
     document.body.appendChild(spPanel);
+    // PC：左の縁をドラッグして幅を変えられる（ダブルクリックで元の幅に戻す）。幅は覚えておく
+    const rz = document.createElement('div'); rz.id = 'ms-sp-resize'; rz.title = 'ドラッグで幅を変更（ダブルクリックで元に戻す）';
+    spPanel.appendChild(rz);
+    const applyW = (w) => { if (w) document.body.style.setProperty('--ms-sp-w', w + 'px'); else document.body.style.removeProperty('--ms-sp-w'); };
+    try { const w = parseInt(localStorage.getItem('msSpW'), 10); if (w >= 140 && window.innerWidth > 720) applyW(Math.min(w, Math.round(window.innerWidth * 0.7))); } catch (e) {}
+    rz.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); rz.setPointerCapture(e.pointerId); rz.classList.add('drag'); document.body.classList.add('ms-sp-resizing');
+    });
+    rz.addEventListener('pointermove', (e) => {
+      if (!rz.classList.contains('drag')) return;
+      const w = Math.max(140, Math.min(Math.round(window.innerWidth * 0.7), window.innerWidth - e.clientX));
+      applyW(w); rz._w = w;
+    });
+    const endDrag = () => {
+      if (!rz.classList.contains('drag')) return;
+      rz.classList.remove('drag'); document.body.classList.remove('ms-sp-resizing');
+      if (rz._w) { try { localStorage.setItem('msSpW', String(rz._w)); } catch (e) {} }
+    };
+    rz.addEventListener('pointerup', endDrag); rz.addEventListener('pointercancel', endDrag);
+    rz.addEventListener('dblclick', () => { applyW(0); try { localStorage.removeItem('msSpW'); } catch (e) {} });
     spPanel.querySelector('#ms-sp-close').onclick = () => spSet(false);
     spPanel.querySelector('#ms-sp-sort').onclick = () => {
       spSortRecent = !spSortRecent;
@@ -6923,8 +6889,19 @@ window.addEventListener('DOMContentLoaded', () => {
       if (spOpen) spRender();
     }
   }
+  // 小窓は、中身（素材・ピン・お気に入り・カテゴリ・グループ）が変わった時だけ作り直す。
+  // 毎回作り直すと、画像が一瞬消えて入れ替わる（チカチカ）・スクロールが先頭に戻るため
+  let spSig = '';
+  function spRenderIfChanged() {
+    if (!spOpen || !spPanel) return;
+    const sig = stock ? stock.items.filter((x) => !x.trashed && x.imageId).map((x) => [x.id, x.groupId || '', x.category || '', x.favorite ? 1 : 0, x.pinned ? x.pinOrder || 1 : 0].join(':')).join('|') : 'none';
+    if (sig === spSig) return;
+    spSig = sig;
+    spRender();
+  }
   function spRender() {
     if (!spOpen || !spPanel) return;
+    if (stock) spSig = stock.items.filter((x) => !x.trashed && x.imageId).map((x) => [x.id, x.groupId || '', x.category || '', x.favorite ? 1 : 0, x.pinned ? x.pinOrder || 1 : 0].join(':')).join('|');
     const tabs = spPanel.querySelector('#ms-sp-tabs');
     tabs.innerHTML = '';
     const mk = (label, key, cls) => {
@@ -7174,7 +7151,6 @@ window.addEventListener('DOMContentLoaded', () => {
       if (favOnly) list = list.filter((it) => it.favorite);
       if (subFilterValue) list = list.filter((it) => itemSubCats(it).includes(subFilterValue));
       list = [...list].sort((a, b) => (Number(!!b.favorite) - Number(!!a.favorite)) || (b.createdAt || '').localeCompare(a.createdAt || ''));
-      if (msDupOnly) list = list.filter((it) => msDupIds.has(it.id)).sort((a, b) => (msHashes[a.imageId] || '').localeCompare(msHashes[b.imageId] || ''));
     }
     if (searchQuery) {
       const m = searchMatcher(searchQuery);
@@ -7191,7 +7167,7 @@ window.addEventListener('DOMContentLoaded', () => {
   function renderGrid() {
     peekHide();
     try { updateBulkBar(); } catch (e) { /* noop */ }
-    if (spOpen) spRender();
+    spRenderIfChanged();
     renderTabs(); // タブ一覧（新しいカテゴリの反映）も常に最新化する
     const grid = $('#ms-grid');
     $('#ms-open-add-btn').style.display = activeTab === '__trash__' ? 'none' : 'flex';
@@ -7199,7 +7175,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const list = getFilteredList();
 
     if (list.length === 0) {
-      const msg = activeTab === '__trash__' ? 'ゴミ箱は空です。' : activeTab === '__recent__' ? 'まだ使った（コピーした）素材がありません。' : msDupOnly ? '同じ画像は見つかりませんでした。' : 'まだ素材がありません。「＋ 追加」から登録してください。';
+      const msg = activeTab === '__trash__' ? 'ゴミ箱は空です。' : activeTab === '__recent__' ? 'まだ使った（コピーした）素材がありません。' : 'まだ素材がありません。「＋ 追加」から登録してください。';
       grid.innerHTML = `<div class="ms-empty-state">${msg}</div>`;
       return;
     }
@@ -7248,7 +7224,6 @@ window.addEventListener('DOMContentLoaded', () => {
       if (!selectionMode) addPinControls(card, entryMembers(entry), pinnedEntries.indexOf(entry), pinnedEntries.length);
       return card;
     });
-    if (!msHashLoaded && !msHashBackfilling) setTimeout(msHashBackfill, 1500);
   }
 
   // 段階描画：最初の一部だけ描き、下までスクロールしたら続きを追加する（件数が多くても最初の表示が軽い）
@@ -7497,7 +7472,6 @@ window.addEventListener('DOMContentLoaded', () => {
     badge.className = 'ms-cat-badge';
     badge.textContent = cover.category;
     thumb.appendChild(badge);
-    if (members.some((m) => msDupIds.has(m.id))) { const d = document.createElement('div'); d.className = 'ms-dup-badge'; d.textContent = '🔴'; d.title = '同じ画像があります'; thumb.appendChild(d); }
     const countBadge = document.createElement('div');
     countBadge.className = 'ms-group-count';
     countBadge.textContent = `📚 ×${members.length}`;
@@ -7573,7 +7547,6 @@ window.addEventListener('DOMContentLoaded', () => {
     badge.className = 'ms-cat-badge';
     badge.textContent = it.category;
     thumb.appendChild(badge);
-    if (msDupIds.has(it.id) && activeTab !== '__trash__') { const d = document.createElement('div'); d.className = 'ms-dup-badge'; d.textContent = '🔴'; d.title = '同じ画像があります'; thumb.appendChild(d); }
     if (selectionMode && activeTab !== '__trash__') {
       const checkBadge = document.createElement('div');
       checkBadge.className = 'ms-select-check' + (selectedItemIds.has(it.id) ? ' on' : '');
@@ -7954,12 +7927,6 @@ window.addEventListener('DOMContentLoaded', () => {
     return card;
   }
 
-  $('#ms-dup-filter-btn').addEventListener('click', () => {
-    msDupOnly = !msDupOnly;
-    $('#ms-dup-filter-btn').classList.toggle('active-dup', msDupOnly);
-    if (msDupOnly && (activeTab === '__trash__' || activeTab === '__recent__')) { activeTab = 'すべて'; renderTabs(); }
-    renderGrid();
-  });
   $('#ms-fav-filter-btn').addEventListener('click', () => {
     favOnly = !favOnly;
     $('#ms-fav-filter-btn').classList.toggle('active', favOnly);
