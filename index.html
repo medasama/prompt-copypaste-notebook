@@ -288,7 +288,9 @@ html[data-mode="storage"] body.ms-panel-open .editor-overlay, html[data-mode="wo
 #sk-editor-panel .editor-topbar { flex-wrap: wrap; gap: 6px 8px; }
 #sk-editor-panel .editor-topbar input#sk-editor-title { flex: 1 1 160px; min-width: 140px; }
 @media (max-width: 720px) { #sk-editor-panel .editor-topbar input#sk-editor-title { flex: 1 1 100%; order: -1; } }
-.sk-gallery-view { position: absolute; left: 4px; bottom: 4px; z-index: 4; border: none; background: rgba(0,0,0,.5); color: #fff; border-radius: 8px; font-size: 13px; padding: 3px 6px; cursor: pointer; }
+.sk-modal-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; border: 1px solid rgba(255,255,255,.3); background: rgba(0,0,0,.5); color: #fff; border-radius: 12px; font-size: 22px; padding: 12px 14px; cursor: pointer; }
+#sk-modal-prev { left: 10px; } #sk-modal-next { right: 10px; }
+.sk-gallery-view { position: absolute; left: 4px; bottom: 28px; z-index: 4; width: 20px; height: 20px; padding: 0; border: none; background: rgba(0,0,0,.55); color: #fff; border-radius: 6px; font-size: 11px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 #sk-viewer { position: fixed; inset: 0; z-index: 350; display: none; background: rgba(12,14,16,.96); color: #eee; flex-direction: column; }
 #sk-viewer.open { display: flex; }
 #sk-viewer .v-top { display: flex; align-items: center; gap: 6px; padding: 8px 10px; flex-shrink: 0; }
@@ -935,7 +937,9 @@ body { padding-bottom: calc(54px + env(safe-area-inset-bottom)); }
 </div>
 
 <div class="modal-overlay" id="sk-image-modal">
+  <button type="button" class="sk-modal-nav" id="sk-modal-prev" style="display:none;" title="前の項目へ（←キー）">◀</button>
   <img id="sk-modal-image" src="" alt="拡大画像">
+  <button type="button" class="sk-modal-nav" id="sk-modal-next" style="display:none;" title="次の項目へ（→キー）">▶</button>
 </div>
 
 <div class="dialog-overlay" id="sk-quicksave-overlay">
@@ -5308,7 +5312,23 @@ window.addEventListener('DOMContentLoaded', () => {
     }).catch(() => { showCenterToast('✕ コピーに失敗しました'); });
   }
 
-  function openImageModal(url) { $('#sk-modal-image').src = url; $('#sk-image-modal').classList.add('active'); }
+  function openImageModal(url) {
+    $('#sk-modal-image').src = url; $('#sk-image-modal').classList.add('active');
+    // 編集画面から開いた拡大画像（既存の項目）なら、◀▶で前後の項目へ（保存してビューアに移る）
+    const fromEditor = !!(editingItemId && $('#sk-editor-overlay').classList.contains('active'));
+    $('#sk-modal-prev').style.display = fromEditor ? 'block' : 'none';
+    $('#sk-modal-next').style.display = fromEditor ? 'block' : 'none';
+  }
+  async function skViewerFromEditor(dir) {
+    const id = editingItemId; if (!id) return;
+    $('#sk-image-modal').classList.remove('active');
+    await closeEditorSave(); // 編集中の内容を保存して閉じる（✕で閉じた時と同じ）
+    if ($('#sk-editor-overlay').classList.contains('active')) return; // 保存できず編集画面が残った場合は、そのまま
+    const base = (skGalleryItems || []).filter((it) => itemImages(it).length > 0);
+    const idx = base.findIndex((it) => it.id === id);
+    const t = idx < 0 ? null : base[Math.max(0, Math.min(base.length - 1, idx + dir))];
+    skOpenViewer(t ? t.id : id);
+  }
 
   // 長押しで拡大表示、通常タップでは別の動作、を両立させる共通ヘルパー
   let lpEpoch = 0; // アプリが隠れる／フォーカスを失うたびに増やす。長押し判定の開始時と違っていたら無効にする
@@ -5321,7 +5341,9 @@ window.addEventListener('DOMContentLoaded', () => {
     let moved = false;
     let startX = 0, startY = 0, t0 = 0;
     const getPoint = (e) => (e.touches && e.touches[0]) ? e.touches[0] : e;
+    const onBtn = (e) => !!(e.target && e.target.closest && e.target.closest('button'));
     const start = (e) => {
+      if (onBtn(e)) { clearTimeout(timer); firedLong = true; return; } // 小さなボタン（★📋🔍🎞）を押した時は、長押し・タップ（編集を開く）として扱わない
       firedLong = false;
       moved = false;
       const pt = getPoint(e);
@@ -5344,6 +5366,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const cancel = () => { clearTimeout(timer); };
     const end = (e) => {
       clearTimeout(timer);
+      if (onBtn(e)) return;
       if (!firedLong && !moved) onTap(e); // 長押しでもスクロールでもない、純粋なタップの時だけ発火
     };
     el.addEventListener('mousedown', start);
@@ -6294,6 +6317,13 @@ window.addEventListener('DOMContentLoaded', () => {
       if (it && confirm('ゴミ箱に移動しますか？')) { await trashItem(it); closeEditorUI(); }
     };
     $('#sk-image-modal').onclick = () => $('#sk-image-modal').classList.remove('active');
+    $('#sk-modal-prev').onclick = (e) => { e.stopPropagation(); skViewerFromEditor(-1); };
+    $('#sk-modal-next').onclick = (e) => { e.stopPropagation(); skViewerFromEditor(1); };
+    document.addEventListener('keydown', (e) => {
+      if (!$('#sk-image-modal').classList.contains('active') || $('#sk-modal-next').style.display === 'none') return;
+      if (e.key === 'ArrowRight') { e.preventDefault(); skViewerFromEditor(1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); skViewerFromEditor(-1); }
+    });
 
     $('#sk-editor-image-input').addEventListener('change', (e) => { if (e.target.files && e.target.files.length) addPendingImages(e.target.files); });
     const skEditorPanel = $('#sk-editor-panel');
@@ -6307,7 +6337,11 @@ window.addEventListener('DOMContentLoaded', () => {
       const files = [];
       for (const item of items) { if (item.type && item.type.startsWith('image/')) { const f = item.getAsFile(); if (f) files.push(f); } }
       if (files.length) { addPendingImages(files); e.preventDefault(); return; }
-      if (e.target !== $('#sk-editor-text')) {
+      // 文字の貼り付けは、入力欄（タイトル・本文など）にカーソルがある時はブラウザ標準の動作に任せる。
+      // 入力欄以外（画面の余白など）にフォーカスがある時だけ、本文に追加する
+      const tg = e.target;
+      const inField = !!(tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable));
+      if (!inField) {
         const text = e.clipboardData.getData('text/plain');
         if (text) {
           edPushTextUndo();
