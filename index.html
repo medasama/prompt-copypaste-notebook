@@ -224,6 +224,11 @@ html[data-mode="storage"] body.ms-panel-open .editor-overlay, html[data-mode="wo
 .tab-add-row button:hover { background: var(--paper-card); }
 
 .main { flex: 1; padding: 40px 48px; max-width: 860px; min-width: 0; }
+/* PC：保管庫の本文は幅の上限を外し、左右の余白を詰めて画面を有効に使う（スマホ側は従来通り） */
+@media (min-width: 901px) {
+  #sk-storage-view .main { max-width: 1800px; padding: 28px 28px 40px 18px; }
+  .sk-gallery-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+}
 .main-header { display: flex; align-items: baseline; justify-content: flex-end; margin-bottom: 8px; flex-wrap: wrap; gap: 8px 14px; }
 .header-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
 .sk-reveal-icon-btn.on { border-color: var(--danger); background: rgba(191,81,71,0.15); }
@@ -4485,6 +4490,51 @@ window.addEventListener('DOMContentLoaded', () => {
       return imageBlobCache.has(t.img.imageId);
     });
   }
+  // ---- 一覧用の小さなサムネ（表示専用。原本は変えない。拡大・ビューア・編集・コピーは原本を使う） ----
+  const thumbUrlCache = new Map(); // imageId -> サムネのURL
+  async function loadThumbUrl(it) {
+    const imgs = itemImages(it);
+    if (!imgs.length) return null;
+    const im = imgs[0], id = im.imageId;
+    if (thumbUrlCache.has(id)) return thumbUrlCache.get(id);
+    try {
+      const rec = await idbGet(db, 'meta', 'thumb:' + id);
+      if (rec && rec.blob) { const u = URL.createObjectURL(rec.blob); thumbUrlCache.set(id, u); return u; }
+    } catch (e) { /* noop */ }
+    const hadBlob = imageBlobCache.has(id);
+    const blob = await loadImageBlobById(id, im.imageIv, im.imageMime);
+    if (!blob) return null;
+    let tb = null;
+    try {
+      const bmp = await createImageBitmap(blob);
+      const sc = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * sc)); c.height = Math.max(1, Math.round(bmp.height * sc));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      if (bmp.close) bmp.close();
+      const type = blob.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      tb = await new Promise((r) => c.toBlob(r, type, 0.85));
+    } catch (e) { tb = null; }
+    if (!tb) return loadImageUrlById(id, im.imageIv, im.imageMime); // 作れなければ原本をそのまま使う
+    if (!hadBlob) imageBlobCache.delete(id); // 原本を一覧のためにメモリへ溜め込まない
+    idbPut(db, 'meta', { key: 'thumb:' + id, blob: tb }).catch(() => {});
+    const u = URL.createObjectURL(tb); thumbUrlCache.set(id, u);
+    return u;
+  }
+  // 画面に近づいたカードだけ読み込む（非表示→表示にした時、全件の復号を待たずにすぐ画面が出る）
+  let skThumbIO = null; const skThumbTasks = new WeakMap();
+  function skLazyThumb(el, item) {
+    const imgs = itemImages(item);
+    const cached = imgs[0] && thumbUrlCache.get(imgs[0].imageId);
+    if (cached) { el.style.backgroundImage = `url(${cached})`; return; } // 作り直しでも一瞬で出る（チラつかない）
+    const run = () => loadThumbUrl(item).then((u) => { if (u) el.style.backgroundImage = `url(${u})`; });
+    if (!('IntersectionObserver' in window)) { run(); return; }
+    if (!skThumbIO) skThumbIO = new IntersectionObserver((es) => {
+      es.forEach((e) => { if (!e.isIntersecting) return; skThumbIO.unobserve(e.target); const t = skThumbTasks.get(e.target); if (t) t(); });
+    }, { rootMargin: '600px' });
+    skThumbTasks.set(el, run);
+    skThumbIO.observe(el);
+  }
   async function loadFirstImageUrl(it) {
     const imgs = itemImages(it);
     if (!imgs.length) return null;
@@ -4496,6 +4546,8 @@ window.addEventListener('DOMContentLoaded', () => {
     try { await deleteRemoteImage(imageId); } catch (e) { /* noop */ }
     if (imageUrlCache.has(imageId)) { URL.revokeObjectURL(imageUrlCache.get(imageId)); imageUrlCache.delete(imageId); }
     imageBlobCache.delete(imageId);
+    if (thumbUrlCache.has(imageId)) { URL.revokeObjectURL(thumbUrlCache.get(imageId)); thumbUrlCache.delete(imageId); }
+    try { await idbDelete(db, 'meta', 'thumb:' + imageId); } catch (e) { /* noop */ }
   }
   async function blobToPngBlob(blob) {
     if (blob.type === 'image/png') return blob;
@@ -4959,6 +5011,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const listEl = $('#sk-item-list');
     const galleryEl = $('#sk-gallery-grid');
     peekHide();
+    if (skThumbIO) skThumbIO.disconnect(); // 作り直す前に、前の描画で監視していたカードを解放する
     listEl.innerHTML = ''; galleryEl.innerHTML = '';
 
     let items = [];
@@ -5116,17 +5169,15 @@ window.addEventListener('DOMContentLoaded', () => {
     let loadedUrl = null;
 
     if (revealed) {
-      loadFirstImageUrl(item).then((url) => { if (url) { thumb.style.backgroundImage = `url(${url})`; loadedUrl = url; } });
-      attachLongPress(thumb, () => { if (loadedUrl) openImageModal(loadedUrl); }, () => openEditor(item));
+      skLazyThumb(thumb, item);
+      attachLongPress(thumb, async () => { const u = await loadFirstImageUrl(item); if (u) openImageModal(u); }, () => openEditor(item));
     } else {
       const veil = document.createElement('div');
       veil.className = 'ms-veil-icon';
       veil.innerHTML = '🖼<span>タップで表示</span>';
       thumb.appendChild(veil);
-      thumb.onclick = async () => {
-        const url = await loadFirstImageUrl(item);
-        if (!url) return;
-        sk_revealedIds.add(item.id);
+      thumb.onclick = () => {
+        sk_revealedIds.add(item.id); // 画像の読み込みを待たずに、先に表示状態にする（画像は読み込めた順に出る）
         renderStorageView();
       };
     }
@@ -6225,13 +6276,8 @@ window.addEventListener('DOMContentLoaded', () => {
       const btn = $('#sk-reveal-all-btn');
       if (!sk_bulkRevealState) {
         sk_bulkRevealState = true;
-        btn.disabled = true;
-        btn.textContent = '⏳';
-        const needed = items.filter((it) => !sk_revealedIds.has(it.id));
-        const revealedNowIds = await loadImageBlobsBatch(needed);
-        revealedNowIds.forEach((id) => sk_revealedIds.add(id));
-        btn.disabled = false;
-        btn.textContent = '👁';
+        // 全件の読み込みを待たずに、先に全部を表示状態にして描く。画像は見えている付近から順に出る
+        items.forEach((it) => { if (itemImages(it).length) sk_revealedIds.add(it.id); });
       } else {
         sk_bulkRevealState = false;
         items.forEach((it) => sk_revealedIds.delete(it.id));
@@ -6252,13 +6298,8 @@ window.addEventListener('DOMContentLoaded', () => {
       const btn = $('#sk-wb-reveal-all-btn');
       if (!sk_wbBulkRevealState) {
         sk_wbBulkRevealState = true;
-        btn.disabled = true;
-        btn.textContent = '⏳';
-        const needed = items.filter((it) => !sk_revealedIds.has(it.id));
-        const revealedNowIds = await loadImageBlobsBatch(needed);
-        revealedNowIds.forEach((id) => sk_revealedIds.add(id));
-        btn.disabled = false;
-        btn.textContent = '👁';
+        // 全件の読み込みを待たずに、先に全部を表示状態にして描く。画像は見えている付近から順に出る
+        items.forEach((it) => { if (itemImages(it).length) sk_revealedIds.add(it.id); });
       } else {
         sk_wbBulkRevealState = false;
         items.forEach((it) => sk_revealedIds.delete(it.id));
@@ -6410,17 +6451,28 @@ window.addEventListener('DOMContentLoaded', () => {
     };
 
     // 作業台：上段
+    let wbPasteBusy = false, wbLastPasteText = '', wbLastPasteAt = 0;
     $('#sk-wb-paste-btn').onclick = async () => {
+      // 貼り付けの許可確認などで時間がかかる間に、続けて押しても二重に入らないようにする
+      if (wbPasteBusy) return;
+      wbPasteBusy = true; // 処理が終わってから少し後まで、次の貼り付けを受け付けない
+      const doInsert = (text) => {
+        // 直前（1.5秒以内）に同じ内容を貼り付けたばかりなら、重複とみなして入れない
+        if (text === wbLastPasteText && Date.now() - wbLastPasteAt < 1500) { showCenterToast('同じ内容を貼り付け済みです'); return; }
+        wbLastPasteText = text; wbLastPasteAt = Date.now();
+        insertIntoWorkbench(text);
+      };
       try {
         if (navigator.clipboard && navigator.clipboard.readText) {
           const text = await navigator.clipboard.readText();
-          if (text) { insertIntoWorkbench(text); return; }
+          if (text) { doInsert(text); return; }
         }
         if (window.__sharedClipboard && window.__sharedClipboard.kind === 'text' && window.__sharedClipboard.text) {
-          insertIntoWorkbench(window.__sharedClipboard.text); return;
+          doInsert(window.__sharedClipboard.text); return;
         }
         showCenterToast('✕ 貼り付けられる内容が見つかりません');
       } catch (e) { showCenterToast('✕ 貼り付けに失敗しました'); }
+      finally { setTimeout(() => { wbPasteBusy = false; }, 700); }
     };
     $('#sk-editor-undo-btn').onclick = edUndo;
     $('#sk-wb-undo-btn').onclick = wbUndo;
