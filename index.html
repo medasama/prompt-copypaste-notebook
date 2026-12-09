@@ -51,7 +51,7 @@ textarea, input { font-family: inherit; }
   position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.9);
   background: rgba(20, 24, 27, 0.92); color: #fff; font-size: 16px; font-weight: 600;
   padding: 18px 30px; border-radius: 16px; z-index: 900; pointer-events: none;
-  opacity: 0; transition: opacity 0.18s ease, transform 0.18s ease; white-space: nowrap;
+  opacity: 0; transition: opacity 0.18s ease, transform 0.18s ease; white-space: pre-line; text-align: center; max-width: 86vw;
   box-shadow: 0 10px 30px rgba(0,0,0,0.3);
 }
 #shared-center-toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
@@ -1667,7 +1667,7 @@ function attachTabLongPress(el, fn) {
   });
 }
 
-function showCenterToast(msg) {
+function showCenterToast(msg, ms) { // ms：表示時間（省略時は1.1秒）
   let el = document.getElementById('shared-center-toast');
   if (!el) {
     el = document.createElement('div');
@@ -1679,7 +1679,7 @@ function showCenterToast(msg) {
   void el.offsetWidth; // アニメーション再トリガー用の強制リフロー
   el.classList.add('show');
   clearTimeout(centerToastTimer);
-  centerToastTimer = setTimeout(() => el.classList.remove('show'), 1100);
+  centerToastTimer = setTimeout(() => el.classList.remove('show'), ms || 1100);
 }
 
 // クリップボードから画像を読み取る。iOS Safari等で「一度失敗しても、すぐもう一度試すと取れる」ことがあるため、
@@ -5044,7 +5044,8 @@ window.addEventListener('DOMContentLoaded', () => {
       b.className = i === 0 ? 'first' : '';
       b.textContent = skItemLabel(it);
       b.title = 'タップでもう一度コピー／しばらく当てる・押し続けると中身を表示（' + relTimeJa(it.lastUsedAt) + 'にコピー）';
-      attachHoldPreview(b, it, () => copyItem(it));
+      // 直前バーは小さく押した手応えが分かりにくいので、表示を長め（2.2秒）にし、何をコピーしたかも出す
+      attachHoldPreview(b, it, () => { const lb = skItemLabel(it) || ''; copyItem(it, { toastMs: 2200, label: lb.length > 20 ? lb.slice(0, 20) + '…' : lb }); });
       bar.appendChild(b);
     });
   }
@@ -5409,7 +5410,10 @@ window.addEventListener('DOMContentLoaded', () => {
     await saveNotebook();
   }
 
-  function copyItem(item) {
+  // opts.toastMs：「コピーしました」の表示時間／opts.label：何をコピーしたかを2行目に出す（直前バーから使う）
+  function copyItem(item, opts) {
+    opts = opts || {};
+    const okMsg = (base) => base + (opts.label ? '\n「' + opts.label + '」' : '');
     const imgs = itemImages(item);
     const hasText = !!(item.text && item.text.trim());
     if (imgs.length && !hasText) {
@@ -5422,7 +5426,7 @@ window.addEventListener('DOMContentLoaded', () => {
         })(),
       }));
       navigator.clipboard.write(clipboardItems).then(async () => {
-        showCenterToast(imgs.length > 1 ? `✓ ${imgs.length}枚コピーしました` : '✓ コピーしました');
+        showCenterToast(okMsg(imgs.length > 1 ? `✓ ${imgs.length}枚コピーしました` : '✓ コピーしました'), opts.toastMs);
         markItemUsedBg(item); renderStorageView();
       }).catch((e) => {
         console.error(e);
@@ -5438,9 +5442,9 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     window.__sharedClipboard = { kind: 'text', text: item.text || '' };
     navigator.clipboard.writeText(item.text || '').then(async () => {
-      showCenterToast('✓ コピーしました');
+      showCenterToast(okMsg('✓ コピーしました'), opts.toastMs);
       markItemUsedBg(item); renderStorageView();
-    }).catch(() => { showCenterToast('✕ コピーに失敗しました'); });
+    }).catch(() => { showCenterToast('✕ コピーに失敗しました', opts.toastMs); });
   }
 
   function openImageModal(url) {
@@ -9386,13 +9390,13 @@ window.addEventListener('DOMContentLoaded', () => {
 
 // ============== バージョン：更新内容のお知らせ・新しいバージョンへの切り替え ==============
 // 更新するたびに APP_VERSION を上げ、APP_CHANGES を今回の変更内容に書き換える（CLAUDE.md 参照）
-const APP_VERSION = '2026.12.09-4';
+const APP_VERSION = '2026.12.09-5';
 const APP_CHANGES = [
+  '保管庫：上の「直前」バーからコピーした時の「コピーしました」を長め（約2秒）に表示し、何をコピーしたかも表示',
   '更新のお知らせ：新しいバージョンを初めて開いた時にこの表示が出ます。古い画面のままなら上に赤い「新しいバージョンがあります」が出て、タップで切り替わります',
   '保管庫：ジャンルのタブを長押し（PCは右クリック）で名前を変更',
   '素材帳：カテゴリのタブを長押し（PCは右クリック）で名前を変更・まとめ',
   '素材帳：⬇書き出しで画像をカテゴリ別フォルダのZIPに保存',
-  '素材帳：新しいカテゴリは＋ボタンなしで、入力したまま保存／追加で確定',
 ];
 (function initAppVersion() {
   const label = document.getElementById('app-version-label');
