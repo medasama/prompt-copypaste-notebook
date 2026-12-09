@@ -1624,6 +1624,30 @@ function mergeItemsById(localArr, remoteArr, tomb) {
   return { changed, localContributed };
 }
 
+// タブを長押し（PCは右クリック）で fn を呼ぶ（素材帳・保管庫の名前変更で共通）。指が動いたらスクロールとみなして取り消す。
+// 長押しの直後に来るタップ（click）は el._lpFired で見分け、タブの切り替えに使わない
+function attachTabLongPress(el, fn) {
+  let timer = null, sx = 0, sy = 0, touching = false;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  el.addEventListener('touchstart', (e) => {
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY;
+    touching = true; el._lpFired = false;
+    cancel(); timer = setTimeout(() => { timer = null; el._lpFired = true; fn(); }, 550);
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10) cancel(); }, { passive: true });
+  const end = () => { cancel(); setTimeout(() => { touching = false; }, 400); };
+  el.addEventListener('touchend', end);
+  el.addEventListener('touchcancel', end);
+  // PCの右クリック／Androidの長押しメニュー。長押し後に続くタップ（click）は切り替えに使わない
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (el._lpFired) return;
+    cancel();
+    if (touching) el._lpFired = true;
+    fn();
+  });
+}
+
 function showCenterToast(msg) {
   let el = document.getElementById('shared-center-toast');
   if (!el) {
@@ -4251,7 +4275,15 @@ window.addEventListener('DOMContentLoaded', () => {
     local.deletedGenreIds = [...tomb];
     let changed = false, localContributed = false;
     const gById = new Map((local.genres || []).map((g) => [g.id, g]));
-    (remote.genres || []).forEach((g) => { if (!gById.has(g.id) && !tomb.has(g.id)) { local.genres.push(g); changed = true; } });
+    (remote.genres || []).forEach((g) => {
+      if (tomb.has(g.id)) return;
+      const l = gById.get(g.id);
+      if (!l) { local.genres.push(g); changed = true; return; }
+      // 同じジャンル：名前・色などは updatedAt が新しいほうを採用（ジャンル名の変更を他端末へ伝えるため）
+      const lt = l.updatedAt || '', rt = g.updatedAt || '';
+      if (rt > lt) { replaceInPlace(l, g); changed = true; }
+      else if (lt > rt) localContributed = true;
+    });
     const kept = local.genres.filter((g) => !tomb.has(g.id));
     if (kept.length !== local.genres.length) { local.genres.length = 0; kept.forEach((g) => local.genres.push(g)); changed = true; }
     const rids = new Set((remote.genres || []).map((g) => g.id));
@@ -4871,7 +4903,8 @@ window.addEventListener('DOMContentLoaded', () => {
       btn.className = 'tab-btn' + (currentView === g.id ? ' active' : '');
       btn.style.background = g.color;
       btn.textContent = g.name;
-      btn.onclick = () => { currentView = g.id; renderTabs(); renderStorageView(); renderWorkbenchTabs(); };
+      btn.onclick = () => { if (btn._lpFired) { btn._lpFired = false; return; } currentView = g.id; renderTabs(); renderStorageView(); renderWorkbenchTabs(); };
+      attachTabLongPress(btn, () => renameGenre(g.id));
       wrap.appendChild(btn);
       const itemCount = notebook.items.filter((it) => itemGenreIds(it).includes(g.id) && !it.trashed).length;
       if (itemCount === 0) {
@@ -4902,6 +4935,29 @@ window.addEventListener('DOMContentLoaded', () => {
     trashBtn.textContent = '🗑 ゴミ箱';
     trashBtn.onclick = () => { currentView = '__trash__'; renderTabs(); renderStorageView(); };
     container.appendChild(trashBtn);
+  }
+
+  // ジャンル名の変更（タブの長押し／右クリック）。ジャンルはidで項目とつながっているので、名前を変えるだけで中身はそのまま。
+  // 端末間で伝わるよう updatedAt を付ける（同期では新しいほうの名前・色を採用）。
+  // 「完成品」「服」は名前で特別扱いしている（ギャラリー表示・素材帳への振り分け）ため、変更の対象外
+  const SK_FIXED_GENRE_NAMES = ['完成品', '服'];
+  async function renameGenre(genreId) {
+    const g = notebook && notebook.genres.find((x) => x.id === genreId);
+    if (!g) return;
+    if (SK_FIXED_GENRE_NAMES.includes(g.name)) { showCenterToast(`「${g.name}」は名前を変更できません`); return; }
+    const input = prompt(`「${g.name}」の新しい名前`, g.name);
+    if (input == null) return;
+    const name = input.trim();
+    if (!name || name === g.name) return;
+    if (SK_FIXED_GENRE_NAMES.includes(name)) { alert(`「${name}」は特別なジャンル名のため使えません`); return; }
+    if (notebook.genres.some((x) => x.id !== g.id && x.name === name)) { alert(`「${name}」というジャンルはすでにあります`); return; }
+    const old = g.name;
+    g.name = name;
+    g.updatedAt = new Date().toISOString();
+    renderTabs(); renderStorageView();
+    try { renderWorkbenchTabs(); renderWorkbenchBrowser(); } catch (e) { /* noop */ }
+    try { await saveNotebook(); showCenterToast(`✓「${old}」→「${name}」`); }
+    catch (e) { console.error('[創作帳] ジャンル名変更の保存に失敗:', e); }
   }
 
   function computeNearDuplicateIds(items) {
@@ -7374,7 +7430,7 @@ window.addEventListener('DOMContentLoaded', () => {
       el.className = 'ms-tab' + (t === activeTab ? ' active' : '');
       el.textContent = t;
       el.onclick = () => { if (el._lpFired) { el._lpFired = false; return; } activeTab = t; subFilterValue = ''; renderTabs(); renderGrid(); };
-      if (t !== 'すべて') msAttachTabLongPress(el, () => renameCategory(t));
+      if (t !== 'すべて') attachTabLongPress(el, () => renameCategory(t));
       container.appendChild(el);
     });
     const recEl = document.createElement('div');
@@ -7390,28 +7446,6 @@ window.addEventListener('DOMContentLoaded', () => {
     renderSubFilterChips();
   }
 
-  // カテゴリのタブを長押し（PCは右クリック）で名前変更。指が動いたらスクロールとみなして取り消す
-  function msAttachTabLongPress(el, fn) {
-    let timer = null, sx = 0, sy = 0, touching = false;
-    const cancel = () => { clearTimeout(timer); timer = null; };
-    el.addEventListener('touchstart', (e) => {
-      const t = e.touches[0]; sx = t.clientX; sy = t.clientY;
-      touching = true; el._lpFired = false;
-      cancel(); timer = setTimeout(() => { timer = null; el._lpFired = true; fn(); }, 550);
-    }, { passive: true });
-    el.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10) cancel(); }, { passive: true });
-    const end = () => { cancel(); setTimeout(() => { touching = false; }, 400); };
-    el.addEventListener('touchend', end);
-    el.addEventListener('touchcancel', end);
-    // PCの右クリック／Androidの長押しメニュー。長押し後に続くタップ（click）は切り替えに使わない
-    el.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      if (el._lpFired) return;
-      cancel();
-      if (touching) el._lpFired = true;
-      fn();
-    });
-  }
   // カテゴリ名の変更：そのカテゴリの画像（ゴミ箱の分も含む）のカテゴリ名をまとめて書き換える。
   // 既にある名前を指定したときは、確認してからそのカテゴリにまとめる。既定のカテゴリ（モデル・背景・その他）は対象外
   async function renameCategory(oldName) {
