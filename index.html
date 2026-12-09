@@ -531,6 +531,7 @@ body { padding-bottom: calc(54px + env(safe-area-inset-bottom)); }
   padding: 6px 12px; border-radius: 20px; border: 1px solid var(--ms-border); background: var(--ms-surface);
   color: var(--ms-text-dim); font-size: 12px; font-family: 'IBM Plex Mono', monospace; cursor: pointer; white-space: nowrap;
 }
+.ms-tab { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .ms-tab.active { background: var(--ms-accent-dim); border-color: var(--ms-accent); color: var(--ms-accent); }
 .ms-tab.ms-trash-tab { color: var(--ms-text-dim); }
 .ms-tab.ms-trash-tab.active { background: rgba(196,121,111,0.16); border-color: var(--ms-danger); color: var(--ms-danger); }
@@ -7371,7 +7372,8 @@ window.addEventListener('DOMContentLoaded', () => {
       const el = document.createElement('div');
       el.className = 'ms-tab' + (t === activeTab ? ' active' : '');
       el.textContent = t;
-      el.onclick = () => { activeTab = t; subFilterValue = ''; renderTabs(); renderGrid(); };
+      el.onclick = () => { if (el._lpFired) { el._lpFired = false; return; } activeTab = t; subFilterValue = ''; renderTabs(); renderGrid(); };
+      if (t !== 'すべて') msAttachTabLongPress(el, () => renameCategory(t));
       container.appendChild(el);
     });
     const recEl = document.createElement('div');
@@ -7385,6 +7387,53 @@ window.addEventListener('DOMContentLoaded', () => {
     trashEl.onclick = () => { activeTab = '__trash__'; subFilterValue = ''; renderTabs(); renderGrid(); };
     container.appendChild(trashEl);
     renderSubFilterChips();
+  }
+
+  // カテゴリのタブを長押し（PCは右クリック）で名前変更。指が動いたらスクロールとみなして取り消す
+  function msAttachTabLongPress(el, fn) {
+    let timer = null, sx = 0, sy = 0, touching = false;
+    const cancel = () => { clearTimeout(timer); timer = null; };
+    el.addEventListener('touchstart', (e) => {
+      const t = e.touches[0]; sx = t.clientX; sy = t.clientY;
+      touching = true; el._lpFired = false;
+      cancel(); timer = setTimeout(() => { timer = null; el._lpFired = true; fn(); }, 550);
+    }, { passive: true });
+    el.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10) cancel(); }, { passive: true });
+    const end = () => { cancel(); setTimeout(() => { touching = false; }, 400); };
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    // PCの右クリック／Androidの長押しメニュー。長押し後に続くタップ（click）は切り替えに使わない
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (el._lpFired) return;
+      cancel();
+      if (touching) el._lpFired = true;
+      fn();
+    });
+  }
+  // カテゴリ名の変更：そのカテゴリの画像（ゴミ箱の分も含む）のカテゴリ名をまとめて書き換える。
+  // 既にある名前を指定したときは、確認してからそのカテゴリにまとめる。既定のカテゴリ（モデル・背景・その他）は対象外
+  async function renameCategory(oldName) {
+    if (!stock) return;
+    if (CATEGORIES.includes(oldName)) { showToast(`「${oldName}」は既定のカテゴリのため名前を変更できません`); return; }
+    const input = prompt(`「${oldName}」の新しい名前`, oldName);
+    if (input == null) return;
+    const newName = input.trim();
+    if (!newName || newName === oldName) return;
+    if (['すべて'].includes(newName)) { showToast('その名前は使えません'); return; }
+    const targets = stock.items.filter((x) => x.category === oldName);
+    if (!targets.length) return;
+    if (getKnownCategories().includes(newName)) {
+      if (!confirm(`「${newName}」はすでにあります。「${oldName}」の${targets.length}枚を「${newName}」にまとめますか？`)) return;
+    }
+    const now = new Date().toISOString();
+    targets.forEach((x) => { x.category = newName; x.updatedAt = now; });
+    if (activeTab === oldName) activeTab = newName;
+    if (spTab === oldName) spTab = newName;
+    renderTabs(); renderGrid();
+    try { spRenderIfChanged(); } catch (e) { /* noop */ }
+    try { await saveStock(); showToast(`「${oldName}」を「${newName}」に変更しました（${targets.length}枚）`); }
+    catch (e) { console.error('[素材帳] カテゴリ名変更の保存に失敗:', e); showToast('✕ 保存に失敗しました'); }
   }
 
   // 選んでいる大分類（モデル等）の中で使われているサブカテゴリだけを絞り込みチップとして出す
