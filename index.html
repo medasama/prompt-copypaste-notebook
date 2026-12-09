@@ -295,6 +295,10 @@ html[data-mode="storage"] body.ms-panel-open .editor-overlay, html[data-mode="wo
 @media (max-width: 720px) { #sk-editor-panel .editor-topbar input#sk-editor-title { flex: 1 1 100%; order: -1; } }
 .sk-modal-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; border: 1px solid rgba(255,255,255,.3); background: rgba(0,0,0,.5); color: #fff; border-radius: 12px; font-size: 22px; padding: 12px 14px; cursor: pointer; }
 #sk-modal-prev { left: 10px; } #sk-modal-next { right: 10px; }
+.fab-add-btn.fab-search-btn { display: flex; bottom: 90px; width: 44px; height: 44px; font-size: 19px; background: var(--ink-soft); margin-right: 5px; }
+@media (max-width: 720px) { .fab-add-btn.fab-search-btn { bottom: calc(24px + 54px + 62px + env(safe-area-inset-bottom)); } }
+/* 検索欄は、下にスクロールしても画面の上に付いてくる（上に戻らずに検索できる） */
+#sk-search-wrap { position: sticky; top: 46px; z-index: 60; background: var(--paper); padding: 6px 0; margin-top: -6px; }
 .sk-gallery-view { position: absolute; left: 4px; bottom: 28px; z-index: 4; width: 20px; height: 20px; padding: 0; border: none; background: rgba(0,0,0,.55); color: #fff; border-radius: 6px; font-size: 11px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 #sk-viewer { position: fixed; inset: 0; z-index: 350; display: none; background: rgba(12,14,16,.96); color: #eee; flex-direction: column; }
 #sk-viewer.open { display: flex; }
@@ -871,6 +875,7 @@ body { padding-bottom: calc(54px + env(safe-area-inset-bottom)); }
       </span>
 
       <button class="fab-add-btn" id="sk-fab-add-btn" title="新規追加">＋</button>
+      <button class="fab-add-btn fab-search-btn" id="sk-fab-search-btn" title="検索（上に戻らずに検索）">🔍</button>
 
       <div id="sk-recent-bar"></div>
       <div id="sk-item-list"></div>
@@ -6190,6 +6195,11 @@ window.addEventListener('DOMContentLoaded', () => {
     $('#sk-fab-add-btn').onclick = () => openEditor(null);
     $('#sk-dup-filter-btn').onclick = () => { skDupOnly = !skDupOnly; renderStorageView(); };
     $('#sk-history-btn').onclick = openHistoryDialog;
+    $('#sk-fab-search-btn').onclick = () => {
+      // 上に戻らずに検索：閉じていれば開き、開いていれば入力欄にカーソルを移す
+      if ($('#sk-search-wrap').style.display === 'none') $('#sk-search-toggle-btn').click();
+      else { const i = $('#sk-search-input'); i.focus(); i.select(); }
+    };
     $('#sk-search-toggle-btn').onclick = () => {
       const wrap = $('#sk-search-wrap');
       const input = $('#sk-search-input');
