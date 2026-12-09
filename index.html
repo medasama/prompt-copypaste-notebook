@@ -1204,8 +1204,7 @@ body { padding-bottom: calc(54px + env(safe-area-inset-bottom)); }
       <div class="ms-field-label">カテゴリ</div>
       <div class="ms-chip-row" id="ms-cat-chips"></div>
       <div class="ms-new-cat-row">
-        <input type="text" id="ms-new-cat-input" placeholder="新しいカテゴリを入力">
-        <button id="ms-new-cat-add-btn">＋</button>
+        <input type="text" id="ms-new-cat-input" placeholder="新しいカテゴリを入力（そのまま追加で確定）">
       </div>
       <button class="ms-modal-submit" id="ms-confirm-add-btn">この内容で追加</button>
     </div>
@@ -1234,8 +1233,7 @@ body { padding-bottom: calc(54px + env(safe-area-inset-bottom)); }
     <div class="ms-field-label">カテゴリ</div>
     <div class="ms-chip-row" id="ms-edit-item-cat-chips"></div>
     <div class="ms-new-cat-row">
-      <input type="text" id="ms-edit-new-cat-input" placeholder="新しいカテゴリを入力">
-      <button id="ms-edit-new-cat-add-btn">＋</button>
+      <input type="text" id="ms-edit-new-cat-input" placeholder="新しいカテゴリを入力（そのまま保存で確定）">
     </div>
     <div class="ms-field-label">サブカテゴリ（任意・例：店員・女子アナ）</div>
     <div class="ms-chip-row" id="ms-edit-item-subcat-chips"></div>
@@ -8030,6 +8028,8 @@ window.addEventListener('DOMContentLoaded', () => {
     $('#ms-edit-item-memo').value = it.memo || '';
     editItemCategory = it.category || CATEGORIES[0];
     editItemSubCategories = new Set(itemSubCats(it));
+    $('#ms-edit-new-cat-input').value = '';
+    $('#ms-edit-new-subcat-input').value = '';
     renderEditItemCatChips();
     renderEditItemSubCatChips();
     $('#ms-edit-item-overlay').classList.add('open');
@@ -8045,6 +8045,8 @@ window.addEventListener('DOMContentLoaded', () => {
     $('#ms-edit-item-memo').value = cover.memo || '';
     editItemCategory = cover.category || CATEGORIES[0];
     editItemSubCategories = new Set(itemSubCats(cover));
+    $('#ms-edit-new-cat-input').value = '';
+    $('#ms-edit-new-subcat-input').value = '';
     renderEditItemCatChips();
     renderEditItemSubCatChips();
     $('#ms-edit-item-overlay').classList.add('open');
@@ -8061,9 +8063,11 @@ window.addEventListener('DOMContentLoaded', () => {
     if (editItemCategory && !known.includes(editItemCategory)) known.push(editItemCategory); // 追加直後でまだどこにも保存されていない新規カテゴリも表示する
     known.forEach((c) => {
       const el = document.createElement('div');
-      el.className = 'ms-chip' + (c === editItemCategory ? ' on' : '');
+      // 新しいカテゴリ欄に入力中はそちらが優先されるので、既存のチップは選択表示にしない
+      const typed = $('#ms-edit-new-cat-input').value.trim();
+      el.className = 'ms-chip' + (!typed && c === editItemCategory ? ' on' : '');
       el.textContent = c;
-      el.onclick = () => { editItemCategory = c; renderEditItemCatChips(); };
+      el.onclick = () => { editItemCategory = c; $('#ms-edit-new-cat-input').value = ''; renderEditItemCatChips(); };
       container.appendChild(el);
     });
   }
@@ -8086,14 +8090,16 @@ window.addEventListener('DOMContentLoaded', () => {
       container.appendChild(el);
     });
   }
-  $('#ms-edit-new-cat-add-btn').addEventListener('click', () => {
+  // 新しいカテゴリ：＋ボタンなし。入力したまま「保存」で確定する（Enterでチップに確定も可）
+  function applyEditTypedCategory() {
     const val = $('#ms-edit-new-cat-input').value.trim();
     if (!val) return;
     editItemCategory = val;
     $('#ms-edit-new-cat-input').value = '';
     renderEditItemCatChips();
-  });
-  $('#ms-edit-new-cat-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#ms-edit-new-cat-add-btn').click(); });
+  }
+  $('#ms-edit-new-cat-input').addEventListener('input', renderEditItemCatChips);
+  $('#ms-edit-new-cat-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyEditTypedCategory(); });
   $('#ms-edit-new-subcat-add-btn').addEventListener('click', () => {
     const val = $('#ms-edit-new-subcat-input').value.trim();
     if (!val) return;
@@ -8107,6 +8113,9 @@ window.addEventListener('DOMContentLoaded', () => {
   $('#ms-edit-item-overlay').addEventListener('click', (e) => { if (e.target === $('#ms-edit-item-overlay')) closeEditItemModal(); });
   $('#ms-edit-item-save-btn').addEventListener('click', async () => {
     const memo = $('#ms-edit-item-memo').value.trim();
+    applyEditTypedCategory(); // 新しいカテゴリ欄に入力があれば、＋を押さなくてもそれで確定
+    const typedSub = $('#ms-edit-new-subcat-input').value.trim();
+    if (typedSub) { editItemSubCategories.add(typedSub); $('#ms-edit-new-subcat-input').value = ''; }
     const subArr = [...editItemSubCategories];
     if (editingGroupId) {
       // グループ全員のカテゴリ・メモ・サブカテゴリをまとめて更新
@@ -8612,6 +8621,7 @@ window.addEventListener('DOMContentLoaded', () => {
     $('#ms-queue-progress').textContent = pendingQueue.length > 1 ? `${pendingQueueIndex + 1} / ${pendingQueue.length} 枚目` : '';
     $('#ms-memo-input').value = '';
     pendingCategory = currentAddCategory();
+    $('#ms-new-cat-input').value = '';
     renderCatChips();
   }
 
@@ -8622,20 +8632,23 @@ window.addEventListener('DOMContentLoaded', () => {
     if (pendingCategory && !known.includes(pendingCategory)) known.push(pendingCategory); // 追加直後でまだどこにも保存されていない新規カテゴリも表示する
     known.forEach((c) => {
       const el = document.createElement('div');
-      el.className = 'ms-chip' + (c === pendingCategory ? ' on' : '');
+      const typed = $('#ms-new-cat-input').value.trim();
+      el.className = 'ms-chip' + (!typed && c === pendingCategory ? ' on' : '');
       el.textContent = c;
-      el.onclick = () => { pendingCategory = c; renderCatChips(); };
+      el.onclick = () => { pendingCategory = c; $('#ms-new-cat-input').value = ''; renderCatChips(); };
       container.appendChild(el);
     });
   }
-  $('#ms-new-cat-add-btn').addEventListener('click', () => {
+  // 新しいカテゴリ：＋ボタンなし。入力したまま「この内容で追加」で確定する（Enterでチップに確定も可）
+  function applyAddTypedCategory() {
     const val = $('#ms-new-cat-input').value.trim();
     if (!val) return;
     pendingCategory = val;
     $('#ms-new-cat-input').value = '';
     renderCatChips();
-  });
-  $('#ms-new-cat-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#ms-new-cat-add-btn').click(); });
+  }
+  $('#ms-new-cat-input').addEventListener('input', renderCatChips);
+  $('#ms-new-cat-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyAddTypedCategory(); });
 
   $('#ms-confirm-add-btn').addEventListener('click', async () => {
     if (!pendingQueue.length) return;
@@ -8643,6 +8656,7 @@ window.addEventListener('DOMContentLoaded', () => {
       showToast('素材帳データの読み込みに失敗しています。一度閉じて開き直してください');
       return;
     }
+    applyAddTypedCategory();
     const btn = $('#ms-confirm-add-btn');
     btn.disabled = true;
     btn.textContent = '追加しています…';
