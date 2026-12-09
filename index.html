@@ -1175,6 +1175,7 @@ body { padding-bottom: calc(54px + env(safe-area-inset-bottom)); }
     <button class="ms-tbtn" id="ms-dup-filter-btn" title="同じ画像（🔴）だけ表示" style="display:none;">🔴 重複</button>
     <button class="ms-tbtn" id="ms-reveal-all-btn">👁 一括表示/非表示</button>
     <button class="ms-tbtn" id="ms-select-mode-btn">☑ 複数選択</button>
+    <button class="ms-tbtn" id="ms-export-btn" title="画像をカテゴリごとのフォルダに入れたZIPで書き出す（バックアップ用）">⬇ 書き出し</button>
   </div>
 
   <div class="ms-grid" id="ms-grid"></div>
@@ -7435,6 +7436,82 @@ window.addEventListener('DOMContentLoaded', () => {
     try { await saveStock(); showToast(`「${oldName}」を「${newName}」に変更しました（${targets.length}枚）`); }
     catch (e) { console.error('[素材帳] カテゴリ名変更の保存に失敗:', e); showToast('✕ 保存に失敗しました'); }
   }
+
+  // ============== 書き出し（バックアップ）：カテゴリごとのフォルダに画像を入れたZIP＋一覧（CSV・JSON） ==============
+  // 画像は暗号化を外した状態で書き出す。ゴミ箱の画像は含めない。保存中のデータには手を加えない（読み出すだけ）
+  async function msExportBlobFor(it) {
+    if (imageBlobCache.has(it.id)) return imageBlobCache.get(it.id);
+    let cipherBuf;
+    const rec = await idbGet(db, 'images', it.imageId);
+    if (rec) cipherBuf = rec.cipher;
+    else {
+      const remoteRec = await fetchRemoteImage(it.imageId);
+      if (!remoteRec) return null;
+      cipherBuf = b64ToBuf(remoteRec.cipher_b64);
+    }
+    const plainBuf = await decryptBytes(it.imageIv, cipherBuf, encKey); // 書き出し用はキャッシュに残さない（メモリ節約）
+    return new Blob([plainBuf], { type: it.imageMime || 'image/jpeg' });
+  }
+  let msExporting = false;
+  async function exportMaterialZip() {
+    if (msExporting) return;
+    if (!stock) { showToast('素材帳データの読み込みに失敗しています。一度閉じて開き直してください'); return; }
+    const items = stock.items.filter((x) => !x.trashed && x.imageId);
+    if (!items.length) { showToast('書き出す画像がありません'); return; }
+    if (!confirm(`素材帳の画像${items.length}枚を、カテゴリごとのフォルダに入れたZIPで書き出します（ゴミ箱は除く）。\n\n書き出したファイルの画像は暗号化されていません。保存先に注意してください。よろしいですか？`)) return;
+    msExporting = true;
+    const btn = $('#ms-export-btn'); btn.disabled = true;
+    try {
+      const zip = new JSZip();
+      const clean = (v, max) => String(v || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, max);
+      const extOf = (mime) => ({ 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' })[mime] || 'jpg';
+      const groupNo = new Map();
+      const rows = []; const meta = []; let done = 0, failed = 0;
+      const sorted = [...items].sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+      const usedNames = new Set();
+      const jobs = sorted.map((it, i) => ({ it, i }));
+      let next = 0;
+      showBanner(`⏳ 書き出し中… 0 / ${items.length}枚`, true);
+      async function worker() {
+        while (next < jobs.length) {
+          const { it, i } = jobs[next++];
+          const folder = clean(it.category || '未分類', 40) || '未分類';
+          const date = (it.createdAt || '').slice(0, 10).replace(/-/g, '');
+          const memo = clean(it.memo, 30);
+          let name = `${folder}/${date || 'nodate'}_${String(i + 1).padStart(4, '0')}${memo ? '_' + memo : ''}.${extOf(it.imageMime)}`;
+          while (usedNames.has(name)) name = name.replace(/(\.[a-z]+)$/, '_$1');
+          usedNames.add(name);
+          if (it.groupId && !groupNo.has(it.groupId)) groupNo.set(it.groupId, groupNo.size + 1);
+          let ok = false;
+          try { const blob = await msExportBlobFor(it); if (blob) { zip.file(name, await blob.arrayBuffer()); ok = true; } } catch (e) { console.warn('[素材帳] 書き出し：画像の読み込みに失敗', it.id, e); }
+          if (!ok) failed++;
+          rows[i] = [ok ? name : '（読み込めず）', it.category || '', itemSubCats(it).join(' / '), it.memo || '', it.favorite ? '★' : '', it.pinned ? '📌' : '', it.groupId ? 'G' + groupNo.get(it.groupId) : '', it.createdAt || ''];
+          meta[i] = { file: ok ? name : null, id: it.id, category: it.category || '', subCategories: itemSubCats(it), memo: it.memo || '', favorite: !!it.favorite, pinned: !!it.pinned, groupId: it.groupId || null, createdAt: it.createdAt || null, updatedAt: it.updatedAt || null, mime: it.imageMime || 'image/jpeg' };
+          done++;
+          if (done % 5 === 0 || done === jobs.length) showBanner(`⏳ 書き出し中… ${done} / ${items.length}枚`, true);
+        }
+      }
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      const csvCell = (v) => '"' + String(v).replace(/"/g, '""') + '"';
+      const csv = '\ufeff' + [['ファイル', 'カテゴリ', 'サブカテゴリ', 'メモ', 'お気に入り', 'ピン', 'グループ', '追加日時']].concat(rows).map((r) => r.map(csvCell).join(',')).join('\r\n');
+      zip.file('一覧.csv', csv);
+      zip.file('素材帳データ.json', JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), items: meta }, null, 1));
+      showBanner('⏳ ZIPを作成中…', true);
+      const out = await zip.generateAsync({ type: 'blob', compression: 'STORE' }); // 画像はすでに圧縮済みのため無圧縮でまとめる
+      const url = URL.createObjectURL(out);
+      const a = document.createElement('a');
+      a.href = url; a.download = `sozai-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      hideBanner();
+      showBanner(`✓ ${done - failed}枚を書き出しました` + (failed ? `（${failed}枚は読み込めず）` : ''), false);
+    } catch (e) {
+      console.error('[素材帳] 書き出しに失敗:', e);
+      hideBanner();
+      alert('書き出しに失敗しました。\n' + (e && e.message ? e.message : ''));
+    } finally { msExporting = false; btn.disabled = false; }
+  }
+  $('#ms-export-btn').addEventListener('click', exportMaterialZip);
 
   // 選んでいる大分類（モデル等）の中で使われているサブカテゴリだけを絞り込みチップとして出す
   function getSubCategoriesForCategory(cat) {
