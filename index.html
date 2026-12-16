@@ -3,8 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KPHJlY3Qgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIHJ4PSIyMiIgZmlsbD0iIzIwMjYyYiIvPgo8dGV4dCB4PSI1MCIgeT0iNzAiIGZvbnQtc2l6ZT0iNTgiIHRleHQtYW5jaG9yPSJtaWRkbGUiPvCfk4s8L3RleHQ+Cjwvc3ZnPg==">
-<link rel="apple-touch-icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KPHJlY3Qgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIHJ4PSIyMiIgZmlsbD0iIzIwMjYyYiIvPgo8dGV4dCB4PSI1MCIgeT0iNzAiIGZvbnQtc2l6ZT0iNTgiIHRleHQtYW5jaG9yPSJtaWRkbGUiPvCfk4s8L3RleHQ+Cjwvc3ZnPg==">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#20262b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="創作帳">
 <title>創作帳</title>
@@ -9425,11 +9427,11 @@ window.addEventListener('DOMContentLoaded', () => {
 
 // ============== バージョン：更新内容のお知らせ・新しいバージョンへの切り替え ==============
 // 更新するたびに APP_VERSION を上げ、APP_CHANGES を今回の変更内容に書き換える（CLAUDE.md 参照）
-const APP_VERSION = '2026.12.16-2';
+const APP_VERSION = '2026.12.16-3';
 const APP_CHANGES = [
+  'ホーム画面用のアイコンを新しくしました（iPhoneでは、ホーム画面に追加し直すと新しいアイコンになります）',
   '素材帳：右下に＋ボタンを追加（上の「＋ 追加」と同じ。ゴミ箱と複数選択中は隠れます）',
   '起動画面：タイトルを「創作帳」にし、本体と同じノート柄・濃色バーのデザインに変更（説明文は「合言葉と保存について」で開閉）',
-  '保管庫：PCの画面幅で🔍ボタンが＋ボタンに重なっていたのを修正',
   '保管庫：上の「直前」バーからコピーした時の「コピーしました」を長め（約2秒）に表示し、何をコピーしたかも表示',
   '更新のお知らせ：新しいバージョンを初めて開いた時にこの表示が出ます。古い画面のままなら上に赤い「新しいバージョンがあります」が出て、タップで切り替わります',
 ];
