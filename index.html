@@ -7,7 +7,7 @@
 <link rel="apple-touch-icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KPHJlY3Qgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIHJ4PSIyMiIgZmlsbD0iIzIwMjYyYiIvPgo8dGV4dCB4PSI1MCIgeT0iNzAiIGZvbnQtc2l6ZT0iNTgiIHRleHQtYW5jaG9yPSJtaWRkbGUiPvCfk4s8L3RleHQ+Cjwvc3ZnPg==">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="創作帳">
-<title>創作帳 / 素材帳</title>
+<title>創作帳</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
 
@@ -193,15 +193,34 @@ html[data-mode="storage"] body.ms-panel-open .editor-overlay, html[data-mode="wo
 .app-mode.active { display: block; }
 
 /* ============== ログイン画面（プロンプト帳のみ） ============== */
-#master-login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 18px; padding: 32px 16px; }
-.login-card { background: var(--paper-card); border: 1px solid var(--rule-strong); border-radius: var(--radius); box-shadow: var(--shadow); padding: 40px 36px; width: 320px; max-width: 100%; text-align: center; }
-.login-card h1 { font-family: 'Shippori Mincho', serif; font-size: 24px; margin: 0 0 4px; letter-spacing: 0.08em; }
-.login-card p.tagline { font-size: 12px; color: var(--ink-soft); margin: 0 0 24px; }
-.login-card input[type="password"] { width: 100%; padding: 10px 12px; border: 1px solid var(--rule-strong); border-radius: var(--radius); background: #fff; font-size: 15px; margin-bottom: 12px; }
-.login-card button { width: 100%; padding: 10px; border: none; border-radius: var(--radius); background: var(--accent); color: #fff; font-size: 14px; letter-spacing: 0.05em; }
+/* ===== 起動画面（合言葉入力）— 本体と同じノート柄・濃色バー・ティール ===== */
+#master-login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; padding: 32px 16px calc(32px + env(safe-area-inset-bottom)); }
+.login-card { position: relative; display: flex; width: 340px; max-width: 100%; background: var(--paper-card); border: 1px solid var(--rule-strong); border-radius: 14px; box-shadow: 0 10px 30px rgba(34,48,56,0.16), 0 2px 6px rgba(34,48,56,0.08); overflow: hidden; text-align: left; }
+.login-card .lc-spiral { width: 30px; flex-shrink: 0; background: var(--paper); border-right: 1px solid var(--rule); display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 14px 0; }
+.login-card .lc-spiral span { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--rule-strong); background: var(--paper-card); }
+.login-card .lc-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.login-card .lc-head { background: #20262b; color: #fff; padding: 22px 22px 18px; }
+.login-card .lc-eyebrow { font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; letter-spacing: 0.18em; color: #8fc3c9; margin-bottom: 6px; }
+.login-card h1 { font-family: 'Shippori Mincho', serif; font-size: 30px; font-weight: 700; margin: 0; letter-spacing: 0.14em; line-height: 1.2; }
+.login-card .lc-parts { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.login-card .lc-parts span { font-size: 11px; color: #b7c2c7; background: rgba(255,255,255,0.10); border-radius: 12px; padding: 3px 9px; white-space: nowrap; }
+.login-card .lc-page { padding: 20px 22px 16px; background-image: linear-gradient(var(--rule) 1px, transparent 1px); background-size: 100% 28px; background-position: 0 27px; }
+.login-card p.tagline { font-size: 12.5px; color: var(--ink-soft); margin: 0 0 12px; line-height: 28px; height: 28px; }
+.login-card input[type="password"] { width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--rule-strong); border-radius: 12px; background: #fff; font-size: 16px; color: var(--ink); margin-bottom: 10px; outline: none; transition: border-color .15s, box-shadow .15s; }
+.login-card input[type="password"]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.login-card button { width: 100%; height: 46px; border: none; border-radius: 12px; background: var(--accent); color: #fff; font-size: 15px; font-weight: 700; letter-spacing: 0.12em; box-shadow: 0 3px 10px rgba(44,110,119,0.28); transition: transform .1s, filter .15s; }
 .login-card button:hover { filter: brightness(1.1); }
+.login-card button:active { transform: scale(0.98); }
+.login-card button:disabled { opacity: 0.6; }
+.login-card .login-error { margin-top: 8px; text-align: center; }
+.login-card .app-version-label { margin-top: 2px; font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; }
 .login-error { color: var(--danger); font-size: 12px; min-height: 16px; }
-.local-note { font-size: 11px; color: var(--ink-soft); max-width: 280px; text-align: center; line-height: 1.6; }
+.local-note { width: 340px; max-width: 100%; font-size: 11px; color: var(--ink-soft); line-height: 1.7; }
+.local-note summary { cursor: pointer; text-align: center; list-style: none; opacity: 0.85; padding: 4px; }
+.local-note summary::-webkit-details-marker { display: none; }
+.local-note summary::after { content: ' ▾'; }
+.local-note[open] summary::after { content: ' ▴'; }
+.local-note p { margin: 6px 0 0; padding: 12px 14px; background: rgba(255,255,255,0.7); border: 1px solid var(--rule); border-radius: 12px; }
 
 /* ============== 共通シェル（スパイラル・タブ・ヘッダー） ============== */
 #cp-app-screen, #pn-app-screen { display: none; min-height: 100%; }
@@ -837,14 +856,26 @@ body { padding-bottom: calc(54px + env(safe-area-inset-bottom)); }
 
 <div id="master-login-screen">
   <div class="login-card">
-    <h1>創作帳 / 素材帳</h1>
-    <p class="tagline">合言葉を入力して開いてください</p>
-    <input type="password" id="master-password-input" placeholder="合言葉" autocomplete="current-password">
-    <button id="master-unlock-btn">開く</button>
-    <div class="login-error" id="master-login-error"></div>
-    <div class="app-version-label" id="app-version-label"></div>
+    <div class="lc-spiral" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    <div class="lc-body">
+      <div class="lc-head">
+        <div class="lc-eyebrow">SOUSAKU NOTE</div>
+        <h1>創作帳</h1>
+        <div class="lc-parts"><span>📚 保管庫</span><span>✎ 作業台</span><span>🖼 素材帳</span></div>
+      </div>
+      <div class="lc-page">
+        <p class="tagline">合言葉を入力して開いてください</p>
+        <input type="password" id="master-password-input" placeholder="合言葉" autocomplete="current-password">
+        <button id="master-unlock-btn">開く</button>
+        <div class="login-error" id="master-login-error"></div>
+        <div class="app-version-label" id="app-version-label"></div>
+      </div>
+    </div>
   </div>
-  <p class="local-note">内容は合言葉から作った鍵でこの端末上で暗号化してからクラウド(Supabase)に保存します。各ツールとも同じ1つの合言葉で開きます。同じ合言葉ならPC・スマホどちらからでも同じ内容が見られます。合言葉はどこにも保存されないため、忘れると復元できません。一度開くと、この端末・ブラウザでは次回から合言葉の入力を省略できます（下の「この端末の記憶を消す」でいつでもリセットできます）。</p>
+  <details class="local-note">
+    <summary>合言葉と保存について</summary>
+    <p>内容は合言葉から作った鍵でこの端末上で暗号化してからクラウド(Supabase)に保存します。各ツールとも同じ1つの合言葉で開きます。同じ合言葉ならPC・スマホどちらからでも同じ内容が見られます。合言葉はどこにも保存されないため、忘れると復元できません。一度開くと、この端末・ブラウザでは次回から合言葉の入力を省略できます（画面下の「🔑 記憶を消す」でいつでもリセットできます）。</p>
+  </details>
 </div>
 
 <div id="main-shell" style="display:none;">
@@ -9390,13 +9421,13 @@ window.addEventListener('DOMContentLoaded', () => {
 
 // ============== バージョン：更新内容のお知らせ・新しいバージョンへの切り替え ==============
 // 更新するたびに APP_VERSION を上げ、APP_CHANGES を今回の変更内容に書き換える（CLAUDE.md 参照）
-const APP_VERSION = '2026.12.09-6';
+const APP_VERSION = '2026.12.16-1';
 const APP_CHANGES = [
+  '起動画面：タイトルを「創作帳」にし、本体と同じノート柄・濃色バーのデザインに変更（説明文は「合言葉と保存について」で開閉）',
   '保管庫：PCの画面幅で🔍ボタンが＋ボタンに重なっていたのを修正',
   '保管庫：上の「直前」バーからコピーした時の「コピーしました」を長め（約2秒）に表示し、何をコピーしたかも表示',
   '更新のお知らせ：新しいバージョンを初めて開いた時にこの表示が出ます。古い画面のままなら上に赤い「新しいバージョンがあります」が出て、タップで切り替わります',
   '保管庫：ジャンルのタブを長押し（PCは右クリック）で名前を変更',
-  '素材帳：カテゴリのタブを長押し（PCは右クリック）で名前を変更・まとめ',
 ];
 (function initAppVersion() {
   const label = document.getElementById('app-version-label');
